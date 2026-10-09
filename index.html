@@ -765,9 +765,7 @@ function entregaCostosCalc(e){
 }
 function entregaTotalPagar(e){ const c=entregaCostosCalc(e); return c.felipe+c.sanorganic+extrasTotal(e); }
 function puedeLiberarBulto(b){
-  if(!b.entregaId) return false;
-  const ent = entregas.find(e=>e.id===b.entregaId);
-  return !ent || ent.estado!=='entregada';
+  return !!b.entregaId;
 }
 function nextBodCode(){ let max=0; bodega.forEach(b=>{ const m=(b.codigo||'').match(/BOD-(\d+)/); if(m) max=Math.max(max, parseInt(m[1])); }); return 'BOD-'+String(max+1).padStart(4,'0'); }
 function estadoRecepcion(r){ if(r.origen==='blue') return null; return r.proveedorDoc ? 'condoc' : 'sindoc'; }
@@ -1439,7 +1437,7 @@ function entregaCardHtml(e){
         ${metaChip('Origen', e.modo==='bodega' ? itemsDetalle.length+' de bodega' : 'Directa')}
       </div>
       ${itemsDetalle.length ? `<div class="entrega-items">${itemsDetalle.map(b=>`
-        <div class="entrega-item-row"><span class="codigo-tag">${b.codigo}</span> ${escapeHtml(b.cliente)} · ${b.bultos} bulto${b.bultos===1?'':'s'} · GD ${b.gd||'—'} · OC ${b.oc||'—'}</div>
+        <div class="entrega-item-row"><span class="codigo-tag">${b.codigo}</span> ${escapeHtml(b.cliente)} · ${b.bultos} bulto${b.bultos===1?'':'s'} · GD ${b.gd||'—'} · OC ${b.oc||'—'}${b.entregaId===e.id ? ` <button class="btn small danger" style="padding:2px 8px; min-height:24px; font-size:10.5px; margin-left:6px;" onclick="liberarBultoRechazado('${b.id}')">Liberar</button>` : ''}</div>
       `).join('')}</div>` : ''}
       <div class="label-costos">
         <span>Felipe: <b>${clp(costos.felipe)}</b></span>
