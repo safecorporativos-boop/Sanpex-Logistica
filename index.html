@@ -533,14 +533,25 @@
 
       <div class="card">
         <h2>Entregas agendadas del mes</h2>
-        <p class="sub">Una fila por entrega: fecha y hora, N° de cita, estado, cantidad de bultos, GD, OC y detalle del producto. Sin cliente ni montos, sin código de bodega.</p>
+        <p class="sub">Una fila por entrega: fecha y hora, N° de cita, estado, cantidad de bultos, GD, OC, detalle del producto y total a pagar. Al final va el total del mes. Sin cliente ni código de bodega. Las entregas canceladas no suman.</p>
         <button class="btn" id="btnExportarAgendadas">Descargar entregas agendadas (CSV)</button>
         <div id="agendadasPreview" style="margin-top:16px;"></div>
       </div>
 
       <div class="card">
+        <h2>Reporte de costos para gerencia</h2>
+        <p class="sub">Solo el total a pagar por entrega y el total del mes, sin el desglose Felipe / SAN-ORGANIC. Las entregas canceladas no suman.</p>
+        <label style="display:flex; align-items:center; gap:8px; text-transform:none; font-weight:500; font-size:13px; cursor:pointer; color:var(--ink); margin-bottom:14px;">
+          <input type="checkbox" id="gerenciaIncluirBodega" checked style="width:18px; height:18px;">
+          Incluir el valor mensual de bodega
+        </label>
+        <button class="btn" id="btnExportarCostosGerencia">Descargar costos para gerencia (CSV)</button>
+        <div id="costosGerenciaPreview" style="margin-top:16px;"></div>
+      </div>
+
+      <div class="card">
         <div class="lock-note">🔒 Uso interno — contabilidad. No compartir con el gerente de SANPEX.</div>
-        <h2>Reporte de costos</h2>
+        <h2>Reporte de costos — detalle</h2>
         <p class="sub">Cliente(s), bultos, pago a Felipe / SAN-ORGANIC y cargos adicionales de cada entrega.</p>
         <button class="btn secondary" id="btnExportarCostos">Descargar reporte de costos (CSV)</button>
         <div id="costosExportPreview" style="margin-top:16px;"></div>
@@ -555,7 +566,7 @@
 
       <div class="card">
         <h2>Calendario de entregas</h2>
-        <p class="sub">Genera un archivo .ics con fecha, hora (24 hrs), N° de cita y bultos. Si ya importaste el mes completo antes, usa <b>"Por día"</b> para agregar solo las entregas nuevas y evitar que se dupliquen al volver a importar.</p>
+        <p class="sub">Genera un archivo .ics con fecha, hora (24 hrs), N° de cita, bultos y el total a pagar de cada entrega (el total del mes va en el reporte CSV, el calendario solo lo muestra por entrega). Si ya importaste el mes completo antes, usa <b>"Por día"</b> para agregar solo las entregas nuevas y evitar que se dupliquen al volver a importar.</p>
         <div class="origen-toggle" style="max-width:340px;">
           <div class="origen-btn sel-blue" id="calModoMes" data-calmodo="mes">📅 Por mes</div>
           <div class="origen-btn" id="calModoDia" data-calmodo="dia">📆 Por día</div>
@@ -764,6 +775,7 @@ function entregaCostosCalc(e){
   return calcCostos(entregaBultosTotal(e));
 }
 function entregaTotalPagar(e){ const c=entregaCostosCalc(e); return c.felipe+c.sanorganic+extrasTotal(e); }
+function entregaTotalGerencia(e){ return e.estado==='cancelada' ? 0 : entregaTotalPagar(e); }
 function puedeLiberarBulto(b){
   return !!b.entregaId;
 }
@@ -1693,12 +1705,9 @@ function descargarCSV(filas, headers, keys, nombreArchivo, filaTotal){
 }
 function mesLabelDe(mesInput){ const [yy,mm]=mesInput.split('-'); return MESES[parseInt(mm)-1]+' '+yy; }
 
-/* ---------------- 1) Entregas agendadas del mes (una fila por entrega) ---------------- */
-guardedClick(document.getElementById('btnExportarAgendadas'), async ()=>{
-  const mesInput = document.getElementById('exportMes').value;
-  if(!mesInput){ alert('Selecciona el mes a exportar.'); return; }
-  const mesLabel = mesLabelDe(mesInput);
-  let filas = [];
+/* ---------------- 1) Entregas agendadas del mes (una fila por entrega, con total) ---------------- */
+function filasEntregasAgendadas(mesLabel){
+  const filas = [];
   entregas.filter(e=>e.mes===mesLabel).sort((a,b)=>(a.fechaAgendamiento+a.horaAgendamiento).localeCompare(b.fechaAgendamiento+b.horaAgendamiento)).forEach(e=>{
     let gdList=[], ocList=[], detalleList=[];
     if(e.modo==='bodega'){
@@ -1717,16 +1726,58 @@ guardedClick(document.getElementById('btnExportarAgendadas'), async ()=>{
       bultos:entregaBultosTotal(e),
       gd: gdList.length ? [...new Set(gdList)].join(', ') : '—',
       oc: ocList.length ? [...new Set(ocList)].join(', ') : '—',
-      detalle: detalleList.length ? detalleList.join(' · ') : '—'
+      detalle: detalleList.length ? detalleList.join(' · ') : '—',
+      total: Math.round(entregaTotalGerencia(e))
     });
   });
+  return filas;
+}
+guardedClick(document.getElementById('btnExportarAgendadas'), async ()=>{
+  const mesInput = document.getElementById('exportMes').value;
+  if(!mesInput){ alert('Selecciona el mes a exportar.'); return; }
+  const mesLabel = mesLabelDe(mesInput);
+  const filas = filasEntregasAgendadas(mesLabel);
   if(filas.length===0){ document.getElementById('agendadasPreview').innerHTML='<div class="empty">No hay entregas para ese mes.</div>'; return; }
+  const total = filas.reduce((s,f)=>s+f.total,0);
   document.getElementById('agendadasPreview').innerHTML = `
-    <p class="sub">Vista previa — ${filas.length} entrega(s).</p>
-    <div class="table-scroll"><table class="simple"><thead><tr><th>Fecha</th><th>Hora</th><th>Cita</th><th>Estado</th><th>Bultos</th><th>GD</th><th>OC</th><th>Detalle del producto</th></tr></thead>
-    <tbody>${filas.map(f=>`<tr><td>${f.fecha}</td><td>${f.hora}</td><td>${escapeHtml(f.cita)}</td><td>${f.estado}</td><td>${f.bultos}</td><td>${escapeHtml(f.gd)}</td><td>${escapeHtml(f.oc)}</td><td>${escapeHtml(f.detalle)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="sub">Vista previa — ${filas.length} entrega(s), total del mes: <b>${clp(total)}</b></p>
+    <div class="table-scroll"><table class="simple"><thead><tr><th>Fecha</th><th>Hora</th><th>Cita</th><th>Estado</th><th>Bultos</th><th>GD</th><th>OC</th><th>Detalle del producto</th><th>Total</th></tr></thead>
+    <tbody>${filas.map(f=>`<tr><td>${f.fecha}</td><td>${f.hora}</td><td>${escapeHtml(f.cita)}</td><td>${f.estado}</td><td>${f.bultos}</td><td>${escapeHtml(f.gd)}</td><td>${escapeHtml(f.oc)}</td><td>${escapeHtml(f.detalle)}</td><td><b>${clp(f.total)}</b></td></tr>`).join('')}
+    <tr><td colspan="8" style="text-align:right; font-weight:600;">TOTAL DEL MES</td><td><b>${clp(total)}</b></td></tr></tbody></table></div>
   `;
-  descargarCSV(filas, ['Fecha','Hora','Cita','Estado','Bultos','GD','OC','Detalle del producto'], ['fecha','hora','cita','estado','bultos','gd','oc','detalle'], `SANPEX_entregas_agendadas_${mesLabel.replace(' ','_')}.csv`);
+  descargarCSV(filas, ['Fecha','Hora','Cita','Estado','Bultos','GD','OC','Detalle del producto','Total'], ['fecha','hora','cita','estado','bultos','gd','oc','detalle','total'], `SANPEX_entregas_agendadas_${mesLabel.replace(' ','_')}.csv`, ['','','','','','','','TOTAL DEL MES',total]);
+});
+
+/* ---------------- 2) Costos para gerencia (solo total, sin desglose) ---------------- */
+function filasCostosGerencia(mesInput, incluirBodega){
+  const mesLabel = mesLabelDe(mesInput);
+  const filas = entregas.filter(e=>e.mes===mesLabel)
+    .sort((a,b)=>(a.fechaAgendamiento+a.horaAgendamiento).localeCompare(b.fechaAgendamiento+b.horaAgendamiento))
+    .map(e=>({concepto:'Entrega', fecha:e.fechaAgendamiento, cita:e.numeroCita||'—', bultos:entregaBultosTotal(e), estado:cap(e.estado), total:Math.round(entregaTotalGerencia(e))}));
+  if(incluirBodega){
+    const [yy,mm] = mesInput.split('-');
+    const inicioMes = yy+'-'+mm+'-01';
+    const finMes = yy+'-'+mm+'-'+pad2(new Date(parseInt(yy), parseInt(mm), 0).getDate());
+    const bodegaActivaEseMes = bodega.some(b => b.fechaIngreso <= finMes && (!b.fechaSalida || b.fechaSalida >= inicioMes));
+    if(bodegaActivaEseMes) filas.push({concepto:'Bodega (valor mensual)', fecha:mesLabel, cita:'—', bultos:'—', estado:'—', total:Math.round(config.bodegaValorMensual)});
+  }
+  return filas;
+}
+guardedClick(document.getElementById('btnExportarCostosGerencia'), async ()=>{
+  const mesInput = document.getElementById('exportMes').value;
+  if(!mesInput){ alert('Selecciona el mes a exportar.'); return; }
+  const mesLabel = mesLabelDe(mesInput);
+  const filas = filasCostosGerencia(mesInput, document.getElementById('gerenciaIncluirBodega').checked);
+  const cont = document.getElementById('costosGerenciaPreview');
+  if(filas.length===0){ cont.innerHTML='<div class="empty">No hay entregas para ese mes.</div>'; return; }
+  const total = filas.reduce((s,f)=>s+f.total,0);
+  cont.innerHTML = `
+    <p class="sub">Vista previa — ${filas.length} línea(s), total a pagar: <b>${clp(total)}</b></p>
+    <div class="table-scroll"><table class="simple"><thead><tr><th>Concepto</th><th>Fecha</th><th>Cita</th><th>Bultos</th><th>Estado</th><th>Total</th></tr></thead>
+    <tbody>${filas.map(f=>`<tr><td>${escapeHtml(f.concepto)}</td><td>${f.fecha}</td><td>${escapeHtml(f.cita)}</td><td>${f.bultos}</td><td>${f.estado}</td><td><b>${clp(f.total)}</b></td></tr>`).join('')}
+    <tr><td colspan="5" style="text-align:right; font-weight:600;">TOTAL A PAGAR</td><td><b>${clp(total)}</b></td></tr></tbody></table></div>
+  `;
+  descargarCSV(filas, ['Concepto','Fecha','Cita','Bultos','Estado','Total'], ['concepto','fecha','cita','bultos','estado','total'], `SANPEX_costos_gerencia_${mesLabel.replace(' ','_')}.csv`, ['','','','','TOTAL A PAGAR',total]);
 });
 
 /* ---------------- 3) Reporte de costos (uso interno) ---------------- */
@@ -1789,6 +1840,9 @@ document.querySelectorAll('#panel-exportar .origen-toggle .origen-btn').forEach(
     document.getElementById('calDiaField').style.display = calModo==='dia' ? 'block':'none';
   });
 });
+function icsDescripcion(e){
+  return 'Cita N° '+(e.numeroCita||'—')+' · '+entregaBultosTotal(e)+' bulto(s) · Estado: '+e.estado+' · Total: '+clp(entregaTotalGerencia(e));
+}
 function generarICS(lista, nombreArchivo){
   let ics = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SANPEX//Entregas//ES\r\nCALSCALE:GREGORIAN\r\n';
   lista.forEach(e=>{
@@ -1797,7 +1851,7 @@ function generarICS(lista, nombreArchivo){
     ics += 'DTSTART:'+toICSDateTime(e.fechaAgendamiento, e.horaAgendamiento)+'\r\n';
     ics += 'DTEND:'+addHourICS(e.fechaAgendamiento, e.horaAgendamiento)+'\r\n';
     ics += 'SUMMARY:'+icsEscape('Entrega SANPEX - '+clientesDeEntrega(e))+'\r\n';
-    ics += 'DESCRIPTION:'+icsEscape('Cita N° '+(e.numeroCita||'—')+' · '+entregaBultosTotal(e)+' bulto(s) · Estado: '+e.estado)+'\r\n';
+    ics += 'DESCRIPTION:'+icsEscape(icsDescripcion(e))+'\r\n';
     ics += 'STATUS:'+(e.estado==='cancelada'?'CANCELLED':'CONFIRMED')+'\r\n';
     ics += 'END:VEVENT\r\n';
   });
